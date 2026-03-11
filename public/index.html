@@ -544,7 +544,7 @@
   <main class="layout">
     <section class="tree-wrap">
       <h1>Family Tree Visualizer</h1>
-      <p class="subtitle">Persistent admin controls with SQLite. Refresh-safe by design.</p>
+      <p class="subtitle">Persistent admin controls with Postgres. Refresh-safe by design.</p>
       <div id="status" class="status"></div>
       <div class="tree-toolbar">
         <button type="button" id="zoomOutBtn" class="tool-btn">Zoom -</button>
@@ -566,6 +566,7 @@
     <aside id="admin" class="sidebar"></aside>
   </main>
 
+  <script src="/config.js"></script>
   <script src="/vines-engine.js?v=3.4"></script>
   <script>
     const state = {
@@ -594,8 +595,15 @@
     const vineQualitySelect = document.getElementById("vineQualitySelect");
     vineQualitySelect.value = "cinematic";
 
+    function normalizeApiBase(value) {
+      return String(value || "").trim().replace(/\/+$/, "");
+    }
+
+    const API_BASE_URL = normalizeApiBase((window.APP_CONFIG && window.APP_CONFIG.API_BASE_URL) || "");
+
     async function api(url, options = {}) {
-      const response = await fetch(url, {
+      const requestUrl = `${API_BASE_URL}${url}`;
+      const response = await fetch(requestUrl, {
         headers: { "Content-Type": "application/json" },
         ...options
       });

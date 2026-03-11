@@ -1,0 +1,20 @@
+databases:
+  - name: family-tree-db
+    databaseName: family_tree
+    user: family_tree_user
+    plan: free
+
+services:
+  - type: web
+    name: family-tree-api
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: family-tree-db
+          property: connectionString
+      - key: FRONTEND_ORIGIN
+        value: https://your-vercel-project.vercel.app

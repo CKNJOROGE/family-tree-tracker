@@ -1,62 +1,70 @@
-const fs = require("fs");
-const path = require("path");
 const crypto = require("crypto");
+const path = require("path");
+const { AsyncLocalStorage } = require("async_hooks");
 const express = require("express");
-const sqlite3 = require("sqlite3").verbose();
+const cors = require("cors");
+const { Pool } = require("pg");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const MAX_IMAGE_DATA_URL_LENGTH = 10_000_000;
+const txStorage = new AsyncLocalStorage();
 
-const dataDir = path.join(process.cwd(), "data");
-const dbPath = path.join(dataDir, "family-tree.db");
-
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+if (!process.env.DATABASE_URL) {
+  throw new Error("DATABASE_URL is required. Configure a Postgres connection string.");
 }
 
-const db = new sqlite3.Database(dbPath);
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.PGSSL_DISABLE === "1" ? false : { rejectUnauthorized: false }
+});
 
-function run(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function onRun(err) {
-      if (err) return reject(err);
-      resolve({ lastID: this.lastID, changes: this.changes });
-    });
-  });
+function activeDb() {
+  return txStorage.getStore() || pool;
 }
 
-function get(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.get(sql, params, (err, row) => {
-      if (err) return reject(err);
-      resolve(row || null);
-    });
-  });
+function toPgSql(sql, params) {
+  let idx = 0;
+  return {
+    text: sql.replace(/\?/g, () => `$${++idx}`),
+    values: params
+  };
 }
 
-function all(sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => {
-      if (err) return reject(err);
-      resolve(rows);
-    });
-  });
+async function run(sql, params = []) {
+  const query = toPgSql(sql, params);
+  const result = await activeDb().query(query.text, query.values);
+  return { changes: result.rowCount };
+}
+
+async function get(sql, params = []) {
+  const query = toPgSql(sql, params);
+  const result = await activeDb().query(query.text, query.values);
+  return result.rows[0] || null;
+}
+
+async function all(sql, params = []) {
+  const query = toPgSql(sql, params);
+  const result = await activeDb().query(query.text, query.values);
+  return result.rows;
 }
 
 async function withTransaction(work) {
+  const client = await pool.connect();
   try {
-    await run("BEGIN");
-    const result = await work();
-    await run("COMMIT");
+    await client.query("BEGIN");
+    const result = await txStorage.run(client, work);
+    await client.query("COMMIT");
     return result;
   } catch (error) {
     try {
-      await run("ROLLBACK");
+      await client.query("ROLLBACK");
     } catch (rollbackErr) {
       console.error("Rollback failed:", rollbackErr);
     }
     throw error;
+  } finally {
+    client.release();
   }
 }
 
@@ -155,7 +163,7 @@ async function getRootFamilyId() {
 async function setRootFamilyId(familyId) {
   await run(
     `INSERT INTO metadata (key, value) VALUES ('root_family_id', ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
     [familyId]
   );
 }
@@ -232,8 +240,6 @@ async function collectBranchIds(startPersonId) {
 }
 
 async function initDb() {
-  await run("PRAGMA foreign_keys = ON");
-
   await run(`
     CREATE TABLE IF NOT EXISTS people (
       id TEXT PRIMARY KEY,
@@ -248,10 +254,6 @@ async function initDb() {
       own_family_id TEXT
     )
   `);
-  const peopleColumns = await all(`PRAGMA table_info(people)`);
-  if (!peopleColumns.some((col) => col.name === "image_url")) {
-    await run(`ALTER TABLE people ADD COLUMN image_url TEXT DEFAULT ''`);
-  }
 
   await run(`
     CREATE TABLE IF NOT EXISTS families (
@@ -263,16 +265,11 @@ async function initDb() {
 
   await run(`
     CREATE TABLE IF NOT EXISTS family_children (
-      family_id TEXT NOT NULL,
-      child_id TEXT NOT NULL,
+      family_id TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
+      child_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
       position INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (family_id, child_id)
     )
-  `);
-  await run(`
-    DELETE FROM family_children
-    WHERE family_id NOT IN (SELECT id FROM families)
-       OR child_id NOT IN (SELECT id FROM people)
   `);
 
   await run(`
@@ -281,10 +278,41 @@ async function initDb() {
       value TEXT NOT NULL
     )
   `);
+
+  await run(`CREATE INDEX IF NOT EXISTS idx_people_partner_id ON people(partner_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_people_parent_family_id ON people(parent_family_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_people_own_family_id ON people(own_family_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_family_children_family_id ON family_children(family_id)`);
+  await run(`CREATE INDEX IF NOT EXISTS idx_family_children_child_id ON family_children(child_id)`);
+
+  await run(`
+    DELETE FROM family_children
+    WHERE family_id NOT IN (SELECT id FROM families)
+       OR child_id NOT IN (SELECT id FROM people)
+  `);
+}
+
+const frontendOrigin = String(process.env.FRONTEND_ORIGIN || "").trim();
+if (frontendOrigin) {
+  const allowed = frontendOrigin.split(",").map((v) => v.trim()).filter(Boolean);
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowed.includes(origin)) return callback(null, true);
+        return callback(new Error("CORS blocked for this origin."));
+      }
+    })
+  );
+} else {
+  app.use(cors());
 }
 
 app.use(express.json({ limit: "12mb" }));
 app.use(express.static(path.join(process.cwd(), "public")));
+
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true });
+});
 
 app.get("/api/tree", async (req, res, next) => {
   try {
@@ -420,7 +448,6 @@ app.post("/api/families/:id/children", async (req, res, next) => {
         imageUrl: req.body.imageUrl || ""
       });
       await run(`UPDATE people SET parent_family_id = ? WHERE id = ?`, [family.id, childId]);
-      // Guard against stale orphan link rows from previous inconsistent states.
       await run(
         `DELETE FROM family_children
          WHERE family_id = ?
@@ -479,8 +506,6 @@ app.delete("/api/people/:id/branch", async (req, res, next) => {
         partner &&
         (ownFamily.father_id === partner.id || ownFamily.mother_id === partner.id);
 
-      // If deleting one partner in a couple, detach only this person.
-      // Keep spouse and children records intact.
       if (sharedPartnerFamily) {
         if (person.parent_family_id) {
           await run(`DELETE FROM family_children WHERE family_id = ? AND child_id = ?`, [
@@ -579,15 +604,18 @@ app.use((req, res) => {
 
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
+  if (error.code === "23505") {
+    return res.status(409).json({ error: "Duplicate record conflict. Please retry." });
+  }
   const status = error.status || 500;
-  res.status(status).json({ error: error.message || "Server error." });
+  return res.status(status).json({ error: error.message || "Server error." });
 });
 
 initDb()
   .then(() => {
     app.listen(PORT, () => {
       console.log(`Family Tree app running on http://localhost:${PORT}`);
-      console.log(`Database: ${dbPath}`);
+      console.log("Database: Postgres (DATABASE_URL)");
     });
   })
   .catch((error) => {

@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Family Tree Admin Visualizer</title>
+  <style>
+    :root {
+      --bg: #dfe6df;
+      --surface: rgba(255, 255, 255, 0.42);
+      --ink: #1e2922;
+      --muted: #5f6f65;
+      --line: #a5b5a8;
+      --accent: #2f6f52;
+      --accent-soft: #deeee3;
+      --danger: #9d2f2f;
+      --male: rgba(205, 226, 245, 0.72);
+      --female: rgba(245, 215, 229, 0.72);
+      --vine: #4f8f46;
+      --vine-dark: #3f7638;
+      --vine-light: #7bc46f;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% 15%, rgba(255, 255, 255, 0.7), transparent 35%),
+        radial-gradient(circle at 80% 20%, rgba(255, 255, 255, 0.55), transparent 30%),
+        linear-gradient(135deg, #d8dfd8, #e8eee8 40%, #d5ddd5);
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.9fr 1fr;
+      min-height: 100vh;
+    }
+    .tree-wrap {
+      padding: 1.25rem;
+      border-right: 1px solid rgba(255, 255, 255, 0.55);
+      overflow: auto;
+      background: rgba(239, 245, 239, 0.45);
+      backdrop-filter: blur(8px);
+    }
+    .sidebar {
+      padding: 1.25rem;
+      background: rgba(250, 253, 249, 0.44);
+      backdrop-filter: blur(10px);
+      overflow: auto;
+    }
+    .sidebar::before {
+      content: "Tree Admin";
+      display: inline-block;
+      margin-bottom: 0.85rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-weight: 700;
+      color: #365744;
+      background: rgba(229, 240, 231, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.6);
+      box-shadow: 3px 3px 8px rgba(166, 177, 168, 0.35), -2px -2px 7px rgba(255, 255, 255, 0.8);
+    }
+    h1, h2, h3 { margin: 0; }
+    .subtitle {
+      margin-top: 0.35rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .status {
+      margin-top: 0.5rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .status.error { color: var(--danger); font-weight: 600; }
+    .tree-toolbar {
+      margin-top: 0.75rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      align-items: center;
+    }
+    .tree-toolbar .tool-btn {
+      border: 1px solid #c6d4c8;
+      background: #ffffff;
+      color: var(--ink);
+      border-radius: 0.45rem;
+      padding: 0.3rem 0.55rem;
+      cursor: pointer;
+      font-size: 0.83rem;
+      font-weight: 600;
+    }
+    .tree-toolbar .tool-btn:hover {
+      border-color: #8ea891;
+      background: #f7fbf8;
+    }
+    .tool-select {
+      border: 1px solid #c6d4c8;
+      background: #ffffff;
+      color: var(--ink);
+      border-radius: 0.45rem;
+      padding: 0.3rem 0.45rem;
+      font-size: 0.83rem;
+      font-weight: 600;
+    }
+    .tree-viewport {
+      margin-top: 0.55rem;
+      overflow: auto;
+      border: 1px solid rgba(255, 255, 255, 0.58);
+      border-radius: 0.75rem;
+      background: rgba(255, 255, 255, 0.25);
+      min-height: 260px;
+      padding: 0.6rem;
+      box-shadow:
+        inset 4px 4px 9px rgba(165, 176, 167, 0.45),
+        inset -4px -4px 9px rgba(255, 255, 255, 0.9);
+    }
+    .tree {
+      display: flex;
+      justify-content: center;
+      min-width: max-content;
+      transform-origin: top left;
+      position: relative;
+    }
+    .tree ul {
+      position: relative;
+      list-style: none;
+      padding-top: 1.5rem;
+      margin: 0;
+      text-align: center;
+    }
+    .tree ul::before {
+      content: none;
+    }
+    .tree ul::after {
+      content: none;
+    }
+    .tree li {
+      position: relative;
+      display: inline-block;
+      vertical-align: top;
+      text-align: center;
+      padding: 1.5rem 0.4rem 0;
+      margin: 0;
+    }
+    .tree li::before,
+    .tree li::after {
+      content: none;
+    }
+    .tree li:only-child { padding-top: 0; }
+    .tree li,
+    .tree ul,
+    .blood-node,
+    .root-family-node,
+    .family-unit {
+      z-index: 1;
+    }
+    .vine-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+      z-index: 0;
+    }
+    .family-unit, .single-unit {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.7rem;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: var(--surface);
+      border-radius: 0.75rem;
+      padding: 0.45rem;
+      backdrop-filter: blur(8px);
+      box-shadow:
+        7px 7px 14px rgba(162, 174, 165, 0.35),
+        -6px -6px 14px rgba(255, 255, 255, 0.85);
+    }
+    .blood-node {
+      display: inline-block;
+      position: relative;
+      width: 8.6rem;
+    }
+    .partner-node {
+      position: absolute;
+      left: calc(100% + 1.2rem);
+      top: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      pointer-events: auto;
+    }
+    .spouse-link {
+      width: 0.85rem;
+      height: 0.18rem;
+      border-radius: 999px;
+      background: var(--line);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+    }
+    .node-controls {
+      position: absolute;
+      left: calc(100% + 0.2rem);
+      top: 0.15rem;
+      display: inline-flex;
+      gap: 0.3rem;
+      z-index: 4;
+    }
+    .blood-node.has-partner .node-controls {
+      left: calc(100% + var(--partner-reserve) + 0.2rem);
+    }
+    .tree li.blood-branch {
+      --partner-reserve: 0px;
+      padding-left: var(--partner-reserve);
+      padding-right: var(--partner-reserve);
+    }
+    .root-family-node {
+      position: relative;
+      display: inline-flex;
+      align-items: flex-start;
+    }
+    .root-family-controls {
+      position: absolute;
+      left: calc(100% + 0.2rem);
+      top: 0.15rem;
+      display: inline-flex;
+      gap: 0.3rem;
+      z-index: 4;
+    }
+    .collapse-btn {
+      border: 1px solid #bfd0c2;
+      background: #f3f9f4;
+      color: #365744;
+      border-radius: 0.35rem;
+      width: 1.45rem;
+      height: 1.45rem;
+      font-size: 0.9rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      padding: 0;
+    }
+    .partner-link {
+      width: 1.25rem;
+      height: 0.18rem;
+      background: var(--line);
+      border-radius: 99px;
+    }
+    .person-btn {
+      border: 1px solid rgba(255, 255, 255, 0.68);
+      border-radius: 0.7rem;
+      background: rgba(248, 252, 249, 0.62);
+      color: var(--ink);
+      padding: 0.5rem;
+      width: 8.6rem;
+      min-width: 8.6rem;
+      max-width: 8.6rem;
+      min-height: 9.2rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 120ms ease, box-shadow 120ms ease, border-color 120ms ease;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      justify-content: flex-start;
+      text-align: left;
+      gap: 0.45rem;
+      backdrop-filter: blur(8px);
+    }
+    .person-btn:hover, .person-btn:focus-visible {
+      transform: translateY(-1px);
+      border-color: #90a994;
+      box-shadow: 0 2px 7px rgba(20, 45, 33, 0.12);
+      outline: none;
+    }
+    .person-btn.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .person-btn.male { background: linear-gradient(180deg, rgba(234, 245, 255, 0.8), var(--male)); }
+    .person-btn.female { background: linear-gradient(180deg, rgba(255, 241, 247, 0.8), var(--female)); }
+    .photo-frame {
+      width: 100%;
+      padding: 0.34rem;
+      border-radius: 0.42rem;
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      background:
+        linear-gradient(155deg, #6d4627 0%, #b8834d 24%, #704726 48%, #cf985e 73%, #5f3c22 100%);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 236, 201, 0.45),
+        inset 0 -1px 1px rgba(56, 32, 16, 0.55),
+        0 2px 6px rgba(63, 42, 23, 0.4);
+    }
+    .photo-frame::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      background:
+        repeating-linear-gradient(
+          12deg,
+          rgba(79, 49, 27, 0.2) 0 2px,
+          rgba(190, 132, 73, 0.14) 2px 5px,
+          rgba(119, 76, 40, 0.2) 5px 8px,
+          rgba(217, 161, 95, 0.13) 8px 11px
+        ),
+        radial-gradient(18px 10px at 24% 38%, rgba(80, 51, 27, 0.32), rgba(80, 51, 27, 0) 68%),
+        radial-gradient(15px 9px at 76% 64%, rgba(70, 44, 23, 0.28), rgba(70, 44, 23, 0) 72%),
+        radial-gradient(10px 6px at 58% 22%, rgba(98, 62, 34, 0.2), rgba(98, 62, 34, 0) 75%);
+      opacity: 0.95;
+      pointer-events: none;
+    }
+    .photo-frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      background:
+        linear-gradient(
+          to bottom,
+          rgba(255, 233, 198, 0.32),
+          rgba(255, 233, 198, 0) 22%,
+          rgba(40, 24, 12, 0) 70%,
+          rgba(40, 24, 12, 0.28)
+        );
+      pointer-events: none;
+    }
+    .card-photo {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      height: auto;
+      border-radius: 0.2rem;
+      object-fit: cover;
+      border: 1px solid rgba(246, 233, 212, 0.7);
+      background: #eee9dd;
+      display: block;
+      max-width: 100%;
+      max-height: 7.4rem;
+      overflow: hidden;
+      position: relative;
+      z-index: 2;
+    }
+    .card-photo.fallback {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: #4b6253;
+    }
+    .card-name {
+      font-size: 0.84rem;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+    .card-dob {
+      font-size: 0.76rem;
+      color: #4b6253;
+      line-height: 1.2;
+    }
+    .person-avatar {
+      width: 1.5rem;
+      height: 1.5rem;
+      border-radius: 999px;
+      object-fit: cover;
+      border: 1px solid #b8c9bb;
+      background: #e8efe9;
+      flex: 0 0 1.5rem;
+    }
+    .person-avatar.fallback {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #4b6253;
+    }
+    .profile-preview {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-bottom: 0.55rem;
+    }
+    .profile-preview img,
+    .profile-preview .person-avatar {
+      width: 3rem;
+      height: 3rem;
+      border-radius: 999px;
+      object-fit: cover;
+      border: 1px solid #b8c9bb;
+      max-width: 3rem;
+      max-height: 3rem;
+      overflow: hidden;
+      display: inline-flex;
+    }
+    .image-file {
+      padding: 0.25rem 0;
+      border: 0;
+      background: transparent;
+    }
+    .panel {
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: rgba(255, 255, 255, 0.34);
+      border-radius: 1rem;
+      padding: 1rem;
+      backdrop-filter: blur(10px);
+      box-shadow:
+        8px 8px 16px rgba(164, 175, 166, 0.33),
+        -7px -7px 16px rgba(255, 255, 255, 0.88);
+      margin-bottom: 0.8rem;
+    }
+    .panel.root {
+      background: linear-gradient(165deg, rgba(240, 248, 241, 0.78), rgba(255, 255, 255, 0.32));
+      border-left: 4px solid rgba(71, 126, 92, 0.9);
+    }
+    .panel.profile {
+      background: linear-gradient(165deg, rgba(238, 244, 255, 0.78), rgba(255, 255, 255, 0.32));
+      border-left: 4px solid rgba(72, 113, 166, 0.85);
+    }
+    .panel.partner {
+      background: linear-gradient(165deg, rgba(255, 242, 248, 0.78), rgba(255, 255, 255, 0.32));
+      border-left: 4px solid rgba(165, 91, 123, 0.85);
+    }
+    .panel.child {
+      background: linear-gradient(165deg, rgba(244, 255, 241, 0.8), rgba(255, 255, 255, 0.32));
+      border-left: 4px solid rgba(104, 146, 68, 0.85);
+    }
+    .panel.delete {
+      background: linear-gradient(165deg, rgba(255, 241, 241, 0.78), rgba(255, 255, 255, 0.32));
+      border-left: 4px solid rgba(170, 60, 60, 0.88);
+    }
+    .panel h3 {
+      font-size: 0.98rem;
+      margin-bottom: 0.8rem;
+      color: var(--accent);
+      font-weight: 800;
+      padding-bottom: 0.45rem;
+      border-bottom: 1px solid rgba(52, 90, 69, 0.16);
+    }
+    .grid { display: grid; gap: 0.72rem; }
+    .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    label {
+      display: grid;
+      gap: 0.28rem;
+      font-size: 0.78rem;
+      color: #4f6056;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid rgba(134, 159, 141, 0.55);
+      border-radius: 0.62rem;
+      padding: 0.56rem 0.65rem;
+      background: rgba(255, 255, 255, 0.72);
+      color: var(--ink);
+      box-shadow: inset 2px 2px 4px rgba(165, 177, 167, 0.2), inset -2px -2px 4px rgba(255, 255, 255, 0.75);
+      transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+    }
+    input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: none;
+      border-color: rgba(47, 111, 82, 0.7);
+      box-shadow: 0 0 0 3px rgba(47, 111, 82, 0.16), inset 1px 1px 3px rgba(165, 177, 167, 0.14);
+      background: rgba(255, 255, 255, 0.92);
+    }
+    textarea {
+      min-height: 4.7rem;
+      resize: vertical;
+    }
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 0.65rem;
+    }
+    button[type="submit"], .btn {
+      border: 1px solid transparent;
+      border-radius: 0.62rem;
+      padding: 0.54rem 0.8rem;
+      background: linear-gradient(180deg, #39825f, #2f6f52);
+      color: #fff;
+      cursor: pointer;
+      font-weight: 700;
+      box-shadow: 0 5px 12px rgba(40, 92, 68, 0.28);
+      transition: transform 110ms ease, box-shadow 110ms ease, filter 110ms ease;
+    }
+    button[type="submit"]:hover, .btn:hover {
+      filter: brightness(1.04);
+      transform: translateY(-1px);
+      box-shadow: 0 7px 15px rgba(40, 92, 68, 0.32);
+    }
+    .btn.secondary {
+      background: linear-gradient(180deg, #7e8e81, #6f7f73);
+      box-shadow: 0 5px 12px rgba(74, 89, 78, 0.28);
+    }
+    .btn.danger {
+      background: linear-gradient(180deg, #b44444, #9d2f2f);
+      box-shadow: 0 5px 12px rgba(125, 40, 40, 0.3);
+    }
+    .note {
+      font-size: 0.76rem;
+      color: #5e6f65;
+      margin-top: 0.45rem;
+      line-height: 1.4;
+    }
+    .empty {
+      margin-top: 1rem;
+      color: var(--muted);
+      text-align: center;
+      border: 1px dashed #b9c9bc;
+      border-radius: 0.75rem;
+      padding: 1rem;
+      background: #fbfefb;
+    }
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+      .tree-wrap {
+        border-right: 0;
+        border-bottom: 1px solid #dae3db;
+      }
+      .sidebar {
+        padding: 0.8rem;
+      }
+      .panel {
+        padding: 0.85rem;
+        border-radius: 0.85rem;
+      }
+      .panel h3 {
+        font-size: 0.92rem;
+      }
+      .cols-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="layout">
+    <section class="tree-wrap">
+      <h1>Family Tree Visualizer</h1>
+      <p class="subtitle">Persistent admin controls with SQLite. Refresh-safe by design.</p>
+      <div id="status" class="status"></div>
+      <div class="tree-toolbar">
+        <button type="button" id="zoomOutBtn" class="tool-btn">Zoom -</button>
+        <button type="button" id="zoomInBtn" class="tool-btn">Zoom +</button>
+        <button type="button" id="zoomResetBtn" class="tool-btn">Reset Zoom</button>
+        <button type="button" id="collapseAllBtn" class="tool-btn">Collapse All</button>
+        <button type="button" id="expandAllBtn" class="tool-btn">Expand All</button>
+        <select id="vineQualitySelect" class="tool-select" title="Vine Quality">
+          <option value="high">Vines: High</option>
+          <option value="ultra">Vines: Ultra</option>
+          <option value="cinematic">Vines: Cinematic</option>
+        </select>
+      </div>
+      <div id="treeViewport" class="tree-viewport">
+        <div id="tree" class="tree"></div>
+      </div>
+      <div id="emptyTree" class="empty">Create the root man + woman first to start the tree.</div>
+    </section>
+    <aside id="admin" class="sidebar"></aside>
+  </main>
+
+  <script src="/vines-engine.js?v=3.4"></script>
+  <script>
+    const state = {
+      rootFamilyId: "",
+      people: {},
+      families: {},
+      selectedPersonId: "",
+      loading: false,
+      error: "",
+      zoom: 1,
+      collapsedFamilies: new Set(),
+      vineQuality: "cinematic"
+    };
+    const MAX_UPLOAD_FILE_SIZE = 6_000_000;
+
+    const treeEl = document.getElementById("tree");
+    const adminEl = document.getElementById("admin");
+    const emptyTreeEl = document.getElementById("emptyTree");
+    const statusEl = document.getElementById("status");
+    const treeViewportEl = document.getElementById("treeViewport");
+    const zoomOutBtn = document.getElementById("zoomOutBtn");
+    const zoomInBtn = document.getElementById("zoomInBtn");
+    const zoomResetBtn = document.getElementById("zoomResetBtn");
+    const collapseAllBtn = document.getElementById("collapseAllBtn");
+    const expandAllBtn = document.getElementById("expandAllBtn");
+    const vineQualitySelect = document.getElementById("vineQualitySelect");
+    vineQualitySelect.value = "cinematic";
+
+    async function api(url, options = {}) {
+      const response = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(body.error || "Request failed.");
+      }
+      return body;
+    }
+
+    function cleanText(value) {
+      return (value || "").trim();
+    }
+
+    function defaultInitial(name) {
+      const clean = cleanText(name);
+      return clean ? clean.charAt(0).toUpperCase() : "?";
+    }
+
+    function createAvatarEl(person, className = "card-photo") {
+      if (person.imageUrl) {
+        const img = document.createElement("img");
+        img.className = className;
+        img.src = person.imageUrl;
+        img.alt = person.name + " profile image";
+        return img;
+      }
+      const fallback = document.createElement("span");
+      fallback.className = className + " fallback";
+      fallback.textContent = defaultInitial(person.name);
+      return fallback;
+    }
+
+    function imageInputBlock(currentImageUrl) {
+      const current = escapeHtml(currentImageUrl || "");
+      const hasImage = !!currentImageUrl;
+      return `
+        <label>Image URL (optional)
+          <input name="imageUrl" data-image-target="imageUrl" value="${current}" placeholder="https://... or upload below" />
+        </label>
+        <label>Upload Image
+          <input type="file" accept="image/*" class="image-file" data-image-target="imageUrl" />
+        </label>
+        <div class="profile-preview">
+          <img data-preview-for="imageUrl" src="${current}" alt="Profile image preview" style="${hasImage ? "" : "display:none;"}" />
+          <span class="person-avatar fallback" data-preview-fallback="imageUrl" style="${hasImage ? "display:none;" : ""}">?</span>
+          <span class="note">Use URL or upload an image file. Upload is stored in the database.</span>
+        </div>
+      `;
+    }
+
+    function selectedPerson() {
+      return state.people[state.selectedPersonId] || null;
+    }
+
+    function rootFamily() {
+      return state.families[state.rootFamilyId] || null;
+    }
+
+    function escapeHtml(value) {
+      return String(value || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function setStatus(message, isError) {
+      statusEl.textContent = message || "";
+      statusEl.className = isError ? "status error" : "status";
+    }
+
+    function applyZoom() {
+      treeEl.style.transform = "scale(" + state.zoom + ")";
+    }
+
+    function zoomBy(step) {
+      state.zoom = Math.max(0.45, Math.min(1.8, +(state.zoom + step).toFixed(2)));
+      applyZoom();
+    }
+
+    function toggleFamilyCollapse(familyId) {
+      if (state.collapsedFamilies.has(familyId)) {
+        state.collapsedFamilies.delete(familyId);
+      } else {
+        state.collapsedFamilies.add(familyId);
+      }
+      renderTree();
+    }
+
+    function applySnapshot(snapshot) {
+      state.rootFamilyId = snapshot.rootFamilyId || "";
+      state.people = snapshot.people || {};
+      state.families = snapshot.families || {};
+      state.collapsedFamilies = new Set(
+        Array.from(state.collapsedFamilies).filter((id) => !!state.families[id])
+      );
+      if (!state.selectedPersonId || !state.people[state.selectedPersonId]) {
+        const root = rootFamily();
+        state.selectedPersonId = root?.fatherId || root?.motherId || "";
+      }
+    }
+
+    async function loadTree() {
+      try {
+        state.loading = true;
+        setStatus("Loading tree...", false);
+        const snapshot = await api("/api/tree");
+        applySnapshot(snapshot);
+        state.error = "";
+        setStatus("Ready", false);
+      } catch (error) {
+        state.error = error.message;
+        setStatus(error.message, true);
+      } finally {
+        state.loading = false;
+        render();
+      }
+    }
+
+    function isRootPerson(personId) {
+      const root = rootFamily();
+      return !!root && (root.fatherId === personId || root.motherId === personId);
+    }
+
+    function partnerName(person) {
+      if (!person || !person.partnerId || !state.people[person.partnerId]) return "None";
+      return state.people[person.partnerId].name;
+    }
+
+    function childNames(person) {
+      if (!person || !person.ownFamilyId || !state.families[person.ownFamilyId]) return "None";
+      const names = state.families[person.ownFamilyId].children
+        .map((id) => state.people[id]?.name || id)
+        .join(", ");
+      return names || "None";
+    }
+
+    function personButton(personId) {
+      const person = state.people[personId];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "person-btn " + (person.gender === "female" ? "female" : "male");
+      if (state.selectedPersonId === personId) btn.className += " selected";
+      const frame = document.createElement("div");
+      frame.className = "photo-frame";
+      frame.appendChild(createAvatarEl(person, "card-photo"));
+      btn.appendChild(frame);
+      const nameLine = document.createElement("span");
+      nameLine.className = "card-name";
+      nameLine.textContent = person.name;
+      const dobLine = document.createElement("span");
+      dobLine.className = "card-dob";
+      dobLine.textContent = "Date of birth: " + (cleanText(person.born) || "--");
+      btn.appendChild(nameLine);
+      btn.appendChild(dobLine);
+      btn.addEventListener("click", () => {
+        state.selectedPersonId = personId;
+        render();
+      });
+      return btn;
+    }
+
+    function familyUnit(familyId) {
+      const family = state.families[familyId];
+      const wrap = document.createElement("div");
+      wrap.className = "family-unit";
+      if (family.fatherId && state.people[family.fatherId]) wrap.appendChild(personButton(family.fatherId));
+      if (family.fatherId && family.motherId) {
+        const bridge = document.createElement("span");
+        bridge.className = "partner-link";
+        wrap.appendChild(bridge);
+      }
+      if (family.motherId && state.people[family.motherId]) wrap.appendChild(personButton(family.motherId));
+      return wrap;
+    }
+
+    function buildBloodBranch(personId) {
+      const person = state.people[personId];
+      if (!person) return null;
+
+      const li = document.createElement("li");
+      li.classList.add("blood-branch");
+      const node = document.createElement("div");
+      node.className = "blood-node";
+      node.appendChild(personButton(personId));
+
+      const ownFamily = person.ownFamilyId ? state.families[person.ownFamilyId] : null;
+      if (ownFamily && ownFamily.children.length) {
+        const controls = document.createElement("div");
+        controls.className = "node-controls";
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "collapse-btn";
+        toggleBtn.title = state.collapsedFamilies.has(ownFamily.id) ? "Expand children" : "Collapse children";
+        toggleBtn.textContent = state.collapsedFamilies.has(ownFamily.id) ? "+" : "-";
+        toggleBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleFamilyCollapse(ownFamily.id);
+        });
+        controls.appendChild(toggleBtn);
+        node.appendChild(controls);
+      }
+
+      if (person.partnerId && state.people[person.partnerId]) {
+        li.classList.add("has-partner-branch");
+        node.classList.add("has-partner");
+        const partnerWrap = document.createElement("div");
+        partnerWrap.className = "partner-node";
+        const spouseLink = document.createElement("span");
+        spouseLink.className = "spouse-link";
+        partnerWrap.appendChild(spouseLink);
+        partnerWrap.appendChild(personButton(person.partnerId));
+        node.appendChild(partnerWrap);
+      }
+
+      li.appendChild(node);
+
+      if (ownFamily && ownFamily.children.length && !state.collapsedFamilies.has(ownFamily.id)) {
+        const ul = document.createElement("ul");
+        ownFamily.children.forEach((childId) => {
+          const branch = buildBloodBranch(childId);
+          if (branch) ul.appendChild(branch);
+        });
+        if (ul.children.length) li.appendChild(ul);
+      }
+
+      return li;
+    }
+
+    function buildFamilyBranch(familyId) {
+      const family = state.families[familyId];
+      if (!family) return null;
+      const li = document.createElement("li");
+      const rootNode = document.createElement("div");
+      rootNode.className = "root-family-node";
+      rootNode.appendChild(familyUnit(familyId));
+      if (family.children.length) {
+        const controls = document.createElement("div");
+        controls.className = "root-family-controls";
+        const toggleBtn = document.createElement("button");
+        toggleBtn.type = "button";
+        toggleBtn.className = "collapse-btn";
+        toggleBtn.title = state.collapsedFamilies.has(familyId) ? "Expand children" : "Collapse children";
+        toggleBtn.textContent = state.collapsedFamilies.has(familyId) ? "+" : "-";
+        toggleBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          toggleFamilyCollapse(familyId);
+        });
+        controls.appendChild(toggleBtn);
+        rootNode.appendChild(controls);
+      }
+      li.appendChild(rootNode);
+      if (family.children.length && !state.collapsedFamilies.has(familyId)) {
+        const ul = document.createElement("ul");
+        family.children.forEach((childId) => {
+          const branch = buildBloodBranch(childId);
+          if (branch) ul.appendChild(branch);
+        });
+        if (ul.children.length) li.appendChild(ul);
+      }
+      return li;
+    }
+
+    function applyDynamicBranchSpacing() {
+      const branches = treeEl.querySelectorAll("li.blood-branch");
+      branches.forEach((li) => {
+        li.style.setProperty("--partner-reserve", "0px");
+      });
+
+      const minGap = 14;
+      for (let pass = 0; pass < 4; pass += 1) {
+        let changed = false;
+        const rows = treeEl.querySelectorAll("ul");
+        rows.forEach((row) => {
+          const lis = Array.from(row.children).filter(
+            (el) => el instanceof HTMLElement && el.tagName === "LI" && el.classList.contains("blood-branch")
+          );
+          for (let i = 0; i < lis.length - 1; i += 1) {
+            const currentLi = lis[i];
+            const nextLi = lis[i + 1];
+            const currentBloodNode = currentLi.firstElementChild;
+            const nextBloodNode = nextLi.firstElementChild;
+            if (
+              !(currentBloodNode instanceof HTMLElement) ||
+              !(nextBloodNode instanceof HTMLElement) ||
+              !currentBloodNode.classList.contains("blood-node") ||
+              !nextBloodNode.classList.contains("blood-node")
+            ) {
+              continue;
+            }
+
+            const partnerNode = Array.from(currentBloodNode.children).find(
+              (child) => child instanceof HTMLElement && child.classList.contains("partner-node")
+            );
+            if (!(partnerNode instanceof HTMLElement)) continue;
+
+            const nextBloodCard = Array.from(nextBloodNode.children).find(
+              (child) => child instanceof HTMLElement && child.classList.contains("person-btn")
+            );
+            if (!(nextBloodCard instanceof HTMLElement)) continue;
+
+            const partnerRect = partnerNode.getBoundingClientRect();
+            const nextRect = nextBloodCard.getBoundingClientRect();
+            const overlap = partnerRect.right - (nextRect.left - minGap);
+            if (overlap > 0) {
+              const currentReserve = parseFloat(currentLi.style.getPropertyValue("--partner-reserve")) || 0;
+              currentLi.style.setProperty("--partner-reserve", Math.ceil(currentReserve + overlap) + "px");
+              changed = true;
+            }
+          }
+        });
+        if (!changed) break;
+      }
+    }
+
+    function renderVinesV2() {
+      if (!window.VineEngine || typeof window.VineEngine.render !== "function") return;
+      window.VineEngine.render(treeEl, { quality: state.vineQuality || "high" });
+    }
+
+    function renderTree() {
+      treeEl.innerHTML = "";
+      if (!state.rootFamilyId || !state.families[state.rootFamilyId]) {
+        if (window.VineEngine && typeof window.VineEngine.stop === "function") {
+          window.VineEngine.stop(treeEl);
+        }
+        emptyTreeEl.style.display = "block";
+        treeViewportEl.style.display = "none";
+        return;
+      }
+      treeViewportEl.style.display = "block";
+      emptyTreeEl.style.display = "none";
+      const rootUl = document.createElement("ul");
+      const rootBranch = buildFamilyBranch(state.rootFamilyId);
+      if (rootBranch) rootUl.appendChild(rootBranch);
+      treeEl.appendChild(rootUl);
+      treeEl.style.transform = "none";
+      applyDynamicBranchSpacing();
+      renderVinesV2();
+      applyZoom();
+    }
+
+    function renderAdmin() {
+      const person = selectedPerson();
+      if (!state.rootFamilyId) {
+        adminEl.innerHTML = `
+          <section class="panel root">
+            <h3>Create Root Couple</h3>
+            <form id="rootForm" class="grid">
+              <label>Root Man Name
+                <input name="manName" required placeholder="e.g., man1" />
+              </label>
+              <label>Root Woman Name
+                <input name="womanName" required placeholder="e.g., woman1" />
+              </label>
+              <button type="submit">Start Tree</button>
+            </form>
+            <p class="note">The tree starts with one man and one woman. No descendants are auto-created.</p>
+          </section>
+        `;
+        return;
+      }
+
+      if (!person) {
+        const root = rootFamily();
+        state.selectedPersonId = root?.fatherId || root?.motherId || "";
+        return render();
+      }
+
+      const canAddPartner = !person.partnerId && !person.ownFamilyId;
+      const canAddChild = !!person.ownFamilyId && !!state.families[person.ownFamilyId];
+
+      adminEl.innerHTML = `
+        <section class="panel root">
+          <h3>Root Controls</h3>
+          <form id="rootResetForm" class="grid cols-2">
+            <label>Root Man Name
+              <input name="manName" required placeholder="man1" />
+            </label>
+            <label>Root Woman Name
+              <input name="womanName" required placeholder="woman1" />
+            </label>
+            <div class="actions" style="grid-column: 1 / -1;">
+              <button type="submit" class="btn secondary">Reset Tree From New Root</button>
+            </div>
+          </form>
+          <p class="note">Reset clears the full tree and starts over from a new root couple.</p>
+        </section>
+
+        <section class="panel profile">
+          <h3>Selected Profile</h3>
+          <form id="editPersonForm" class="grid">
+            <input type="hidden" name="personId" value="${person.id}" />
+            <div class="profile-preview">
+              ${person.imageUrl
+                ? `<img src="${escapeHtml(person.imageUrl)}" alt="${escapeHtml(person.name)} profile image" />`
+                : `<span class="person-avatar fallback">${defaultInitial(person.name)}</span>`}
+              <span class="note">Current profile image</span>
+            </div>
+            ${imageInputBlock(person.imageUrl)}
+            <label>Name
+              <input name="name" required value="${escapeHtml(person.name)}" />
+            </label>
+            <div class="grid cols-2">
+              <label>Gender
+                <select name="gender">
+                  <option value="male" ${person.gender === "male" ? "selected" : ""}>Male</option>
+                  <option value="female" ${person.gender === "female" ? "selected" : ""}>Female</option>
+                </select>
+              </label>
+              <label>Year Born
+                <input name="born" value="${escapeHtml(person.born)}" />
+              </label>
+            </div>
+            <label>Location
+              <input name="location" value="${escapeHtml(person.location)}" />
+            </label>
+            <label>Bio
+              <textarea name="bio">${escapeHtml(person.bio)}</textarea>
+            </label>
+            <button type="submit">Save Profile</button>
+          </form>
+          <p class="note">Partner: ${escapeHtml(partnerName(person))}</p>
+          <p class="note">Children: ${escapeHtml(childNames(person))}</p>
+        </section>
+
+        ${canAddPartner ? `
+          <section class="panel partner">
+            <h3>Add Partner For ${escapeHtml(person.name)}</h3>
+            <form id="addPartnerForm" class="grid">
+              <input type="hidden" name="personId" value="${person.id}" />
+              ${imageInputBlock("")}
+              <label>Partner Name
+                <input name="name" required placeholder="Name" />
+              </label>
+              <div class="grid cols-2">
+                <label>Gender
+                  <select name="gender">
+                    <option value="${person.gender === "male" ? "female" : "male"}">${person.gender === "male" ? "Female" : "Male"}</option>
+                    <option value="${person.gender === "male" ? "male" : "female"}">${person.gender === "male" ? "Male" : "Female"}</option>
+                  </select>
+                </label>
+                <label>Year Born
+                  <input name="born" />
+                </label>
+              </div>
+              <label>Location
+                <input name="location" />
+              </label>
+              <label>Bio
+                <textarea name="bio"></textarea>
+              </label>
+              <button type="submit">Create Partner + Couple</button>
+            </form>
+          </section>
+        ` : ""}
+
+        ${canAddChild ? `
+          <section class="panel child">
+            <h3>Add Child To ${escapeHtml(person.name)} + ${escapeHtml(state.people[person.partnerId]?.name || "Partner")}</h3>
+            <form id="addChildForm" class="grid">
+              <input type="hidden" name="familyId" value="${person.ownFamilyId}" />
+              ${imageInputBlock("")}
+              <label>Child Name
+                <input name="name" required placeholder="Child name" />
+              </label>
+              <div class="grid cols-2">
+                <label>Gender
+                  <select name="gender">
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                  </select>
+                </label>
+                <label>Year Born
+                  <input name="born" />
+                </label>
+              </div>
+              <label>Location
+                <input name="location" />
+              </label>
+              <label>Bio
+                <textarea name="bio"></textarea>
+              </label>
+              <button type="submit">Add Child</button>
+            </form>
+            <p class="note">You can add as many children as needed to the same couple.</p>
+          </section>
+        ` : ""}
+
+        <section class="panel delete">
+          <h3>Delete Branch</h3>
+          <p class="note">Deletes selected person's branch from this point downward. Root man/woman cannot be deleted.</p>
+          <div class="actions">
+            <button type="button" id="deleteBranchBtn" class="btn danger" ${isRootPerson(person.id) ? "disabled" : ""}>Delete Selected Branch</button>
+          </div>
+        </section>
+      `;
+    }
+
+    async function handleSubmit(event) {
+      event.preventDefault();
+      const form = event.target;
+      if (!(form instanceof HTMLFormElement)) return;
+
+      const data = new FormData(form);
+      setStatus("Saving...", false);
+
+      try {
+        if (form.id === "rootForm" || form.id === "rootResetForm") {
+          const manName = cleanText(data.get("manName"));
+          const womanName = cleanText(data.get("womanName"));
+          if (!manName || !womanName) throw new Error("Enter both root names.");
+          const snapshot = await api("/api/root", {
+            method: "POST",
+            body: JSON.stringify({ manName, womanName })
+          });
+          applySnapshot(snapshot);
+          const root = rootFamily();
+          state.selectedPersonId = root?.fatherId || root?.motherId || "";
+        }
+
+        if (form.id === "editPersonForm") {
+          const personId = data.get("personId");
+          const name = cleanText(data.get("name"));
+          if (!name) throw new Error("Name is required.");
+          const snapshot = await api("/api/people/" + encodeURIComponent(personId), {
+            method: "PUT",
+            body: JSON.stringify({
+              name,
+              gender: data.get("gender"),
+              born: data.get("born"),
+              location: data.get("location"),
+              bio: data.get("bio"),
+              imageUrl: data.get("imageUrl")
+            })
+          });
+          applySnapshot(snapshot);
+          state.selectedPersonId = personId;
+        }
+
+        if (form.id === "addPartnerForm") {
+          const personId = data.get("personId");
+          const partnerName = cleanText(data.get("name"));
+          if (!partnerName) throw new Error("Partner name is required.");
+          const snapshot = await api("/api/people/" + encodeURIComponent(personId) + "/partner", {
+            method: "POST",
+            body: JSON.stringify({
+              name: partnerName,
+              gender: data.get("gender"),
+              born: data.get("born"),
+              location: data.get("location"),
+              bio: data.get("bio"),
+              imageUrl: data.get("imageUrl")
+            })
+          });
+          applySnapshot(snapshot);
+          state.selectedPersonId = personId;
+        }
+
+        if (form.id === "addChildForm") {
+          const familyId = data.get("familyId");
+          const childName = cleanText(data.get("name"));
+          if (!childName) throw new Error("Child name is required.");
+          const beforeChildren = new Set((state.families[familyId]?.children || []).map((id) => String(id)));
+          const snapshot = await api("/api/families/" + encodeURIComponent(familyId) + "/children", {
+            method: "POST",
+            body: JSON.stringify({
+              name: childName,
+              gender: data.get("gender"),
+              born: data.get("born"),
+              location: data.get("location"),
+              bio: data.get("bio"),
+              imageUrl: data.get("imageUrl")
+            })
+          });
+          applySnapshot(snapshot);
+          state.collapsedFamilies.clear();
+          const afterChildren = state.families[familyId]?.children || [];
+          const newChildId = afterChildren.find((id) => !beforeChildren.has(String(id)));
+          if (newChildId && state.people[newChildId]) {
+            state.selectedPersonId = newChildId;
+          }
+        }
+
+        setStatus("Saved", false);
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        render();
+      }
+    }
+
+    async function handleClick(event) {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.id !== "deleteBranchBtn") return;
+
+      const person = selectedPerson();
+      if (!person) return;
+      if (isRootPerson(person.id)) {
+        setStatus("Root people cannot be deleted.", true);
+        return;
+      }
+
+      const ok = window.confirm("Delete this selected branch and all descendants?");
+      if (!ok) return;
+
+      try {
+        setStatus("Deleting branch...", false);
+        const snapshot = await api("/api/people/" + encodeURIComponent(person.id) + "/branch", {
+          method: "DELETE"
+        });
+        applySnapshot(snapshot);
+        setStatus("Branch deleted", false);
+      } catch (error) {
+        setStatus(error.message, true);
+      } finally {
+        render();
+      }
+    }
+
+    function readAsDataUrl(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read selected image."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function handleAdminChange(event) {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+
+      if (target.type === "file" && target.dataset.imageTarget) {
+        const file = target.files && target.files[0];
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+          setStatus("Please select an image file.", true);
+          return;
+        }
+        if (file.size > MAX_UPLOAD_FILE_SIZE) {
+          setStatus("Image too large. Use file smaller than 6MB.", true);
+          target.value = "";
+          return;
+        }
+        try {
+          const form = target.closest("form");
+          if (!form) return;
+          const hiddenInput = form.querySelector(`input[name="${target.dataset.imageTarget}"]`);
+          const preview = form.querySelector(`[data-preview-for="${target.dataset.imageTarget}"]`);
+          const fallback = form.querySelector(`[data-preview-fallback="${target.dataset.imageTarget}"]`);
+          const dataUrl = await readAsDataUrl(file);
+          if (hiddenInput instanceof HTMLInputElement) hiddenInput.value = dataUrl;
+          if (preview instanceof HTMLImageElement) {
+            preview.src = dataUrl;
+            preview.style.display = "";
+          }
+          if (fallback instanceof HTMLElement) {
+            fallback.style.display = "none";
+          }
+          setStatus("Image loaded. Save profile to persist.", false);
+        } catch (error) {
+          setStatus(error.message || "Could not read image.", true);
+        }
+      }
+
+      if (target.name === "imageUrl") {
+        const form = target.closest("form");
+        if (!form) return;
+        const preview = form.querySelector(`[data-preview-for="imageUrl"]`);
+        const fallback = form.querySelector(`[data-preview-fallback="imageUrl"]`);
+        const value = cleanText(target.value);
+        if (preview instanceof HTMLImageElement) {
+          if (value) {
+            preview.src = value;
+            preview.style.display = "";
+            if (fallback instanceof HTMLElement) fallback.style.display = "none";
+          } else {
+            preview.style.display = "none";
+            if (fallback instanceof HTMLElement) fallback.style.display = "";
+          }
+        }
+      }
+    }
+
+    adminEl.addEventListener("submit", handleSubmit);
+    adminEl.addEventListener("click", handleClick);
+    adminEl.addEventListener("change", handleAdminChange);
+    zoomOutBtn.addEventListener("click", () => zoomBy(-0.1));
+    zoomInBtn.addEventListener("click", () => zoomBy(0.1));
+    zoomResetBtn.addEventListener("click", () => {
+      state.zoom = 1;
+      applyZoom();
+    });
+    collapseAllBtn.addEventListener("click", () => {
+      state.collapsedFamilies = new Set(
+        Object.values(state.families).filter((family) => family.children.length).map((family) => family.id)
+      );
+      renderTree();
+    });
+    expandAllBtn.addEventListener("click", () => {
+      state.collapsedFamilies.clear();
+      renderTree();
+    });
+    vineQualitySelect.addEventListener("change", () => {
+      const q = vineQualitySelect.value;
+      state.vineQuality = q === "cinematic" || q === "ultra" ? q : "high";
+      renderTree();
+    });
+
+    function render() {
+      renderTree();
+      renderAdmin();
+    }
+
+    loadTree();
+  </script>
+</body>
+</html>
